@@ -1,8 +1,9 @@
 # Abricot.co — API back-end (PHP) et front-end (Next.js)
 
-Application **Abricot.co**, SaaS de gestion de projets et de tâches.
-Ce dépôt est le **starter back-end de l'option PHP** : une partie de l'API est déjà opérationnelle,
-une pull request d'un collègue est en attente de revue, et certaines fonctionnalités restent à développer.
+Application **Abricot.co**, SaaS de gestion de projets et de tâches (option PHP + React).
+Partie du starter back-end PHP fourni, l'API a été complétée (revue de la PR `feature/tasks-read`
+fusionnée le 16/12/2026, puis CRUD des tâches et des commentaires à l'étape 4) et connectée au
+front-end React développé à l'étape 5.
 
 Le dépôt héberge désormais les **deux applications** :
 
@@ -47,6 +48,7 @@ composer start
 | `composer db:init` | Recrée la base vide (⚠️ supprime les données)      |
 | `composer seed`    | Réinitialise les données de test (⚠️ vide la base) |
 | `composer lint`    | Vérifie la syntaxe de tous les fichiers PHP           |
+| `composer test`    | Lance la suite PHPUnit (19 tests, base `database/test.sqlite`, serveur `composer start` requis) |
 
 Pour explorer la base SQLite (`database/abricot.sqlite`), utilisez par exemple l'extension SQLite de votre IDE ou [DB Browser for SQLite](https://sqlitebrowser.org/).
 
@@ -103,12 +105,15 @@ npm run dev
 | `npm start` | Lance le build de production |
 | `npm run lint` | Analyse statique ESLint |
 
-La page d'accueil interroge `GET /health` **depuis le navigateur** : elle sert de test d'intégration
-front ↔ back et valide du même coup la configuration CORS. Si elle affiche « API injoignable »,
-vérifiez que le back-end tourne bien sur le port attendu.
+L'application s'ouvre sur `/login` (ou `/dashboard` si une session est active). Le tableau de bord
+propose trois vues (liste des tâches assignées, kanban mensuel par statut, projets avec tâches
+assignées), et les pages Projets / Mon compte complètent les parcours de l'étape 5.
+Le jeton JWT est conservé en `sessionStorage` (`abricot.token`) et envoyé en
+`Authorization: Bearer` ; aucun stockage dans `localStorage`, pas de cookie ni de BFF.
 
-Le framework CSS (Tailwind ou Bootstrap) sera arbitré après réception de la maquette Figma ;
-en attendant, la mise en forme repose sur `frontend/src/app/globals.css`.
+La mise en forme repose sur du **CSS natif** (`frontend/src/app/globals.css`), sans framework CSS
+ni dépendance npm ajoutée. Détails d'architecture, accessibilité, responsivité et écarts aux
+maquettes : [`frontend/README.md`](frontend/README.md).
 
 ---
 
@@ -129,8 +134,9 @@ src/
   Support/             Identifiants, dates, tri des tâches
 frontend/
   src/app/             Routes et layouts Next.js (App Router)
-  src/components/      Composants React
-  src/lib/api.ts       Client HTTP et types partagés de l'API
+  src/components/      Composants React (auth, layout, dashboard, projects, tasks, ui)
+  src/hooks/           Hooks (requêtes API, debounce)
+  src/lib/             Client HTTP, contexte d'authentification, endpoints et types
 ```
 
 ---
@@ -176,14 +182,12 @@ Toutes les routes, sauf `/auth/register`, `/auth/login` et `/health`, nécessite
 | ✅   | GET                | `/dashboard/assigned-tasks`                       | Tâches assignées (les plus urgentes d'abord)                              |
 | ✅   | GET                | `/dashboard/projects-with-tasks`                  | Projets où l'on a des tâches assignées                                   |
 | ✅   | GET                | `/dashboard/stats`                                | Statistiques personnelles                                                   |
-| 🔍   | GET                | `/projects/:id/tasks`                             | Tâches d'un projet —**PR `feature/tasks-read`**                           |
-| 🔍   | GET                | `/projects/:id/tasks/:taskId`                     | Détail d'une tâche —**PR `feature/tasks-read`**                          |
-| 🛠️ | POST               | `/projects/:id/tasks`                             | Créer une tâche —**à implémenter**                                     |
-| 🛠️ | PUT / DELETE       | `/projects/:id/tasks/:taskId`                     | Modifier / supprimer une tâche —**à implémenter**                       |
-| 🛠️ | GET / POST         | `/projects/:id/tasks/:taskId/comments`            | Lister / ajouter des commentaires —**à implémenter**                     |
-| 🛠️ | GET / PUT / DELETE | `/projects/:id/tasks/:taskId/comments/:commentId` | Détail / modification / suppression d'un commentaire —**à implémenter** |
-
-Les routes 🛠️ sont déjà déclarées dans `config/routes.php` mais répondent `501 NOT_IMPLEMENTED`.
+| ✅   | GET                | `/projects/:id/tasks`                             | Tâches d'un projet (les plus urgentes d'abord)                             |
+| ✅   | GET                | `/projects/:id/tasks/:taskId`                     | Détail d'une tâche                                                         |
+| ✅   | POST               | `/projects/:id/tasks`                             | Créer une tâche (avec ses assignations)                                    |
+| ✅   | PUT / DELETE       | `/projects/:id/tasks/:taskId`                     | Modifier / supprimer une tâche                                             |
+| ✅   | GET / POST         | `/projects/:id/tasks/:taskId/comments`            | Lister / ajouter des commentaires                                          |
+| ✅   | GET / PUT / DELETE | `/projects/:id/tasks/:taskId/comments/:commentId` | Détail / modifier / supprimer un commentaire                               |
 
 ### Format des réponses
 
@@ -261,13 +265,58 @@ Suivi : les cinq points bloquants ont été corrigés dans la PR (`perf(tasks)` 
 `URGENT → HIGH → MEDIUM → LOW`, `404 TASK_NOT_FOUND` sur tâche absente ou hors projet,
 `3` requêtes pour la liste), puis la PR a été fusionnée.
 
-### 3. Fonctionnalités à développer
+### 3. Back-end du périmètre obligatoire (étape 4)
 
-Les endpoints 🛠️ du tableau ci-dessus : création, modification et suppression des tâches (avec leurs
-assignations), et gestion complète des commentaires. Les règles à respecter sont décrites dans la section
-« Droits d'accès » et dans les commentaires `TODO` des contrôleurs et des repositories.
+La création, la modification et la suppression des tâches (avec leurs assignations) ainsi que le CRUD
+des commentaires sont implémentés sur la branche `feature/tasks-comments-crud` :
 
-### 4. Documentation
+- `TaskRepository::create/update/delete` : écritures en transaction (tout ou rien), remplacement en bloc
+  des assignations, suppression en cascade des assignations et commentaires ;
+- `CommentRepository` / `CommentController` : commentaires toujours filtrés par tâche, modification
+  réservée à l'auteur, suppression par l'auteur ou un administrateur du projet ;
+- règles d'accès : voir la section « Droits d'accès » ; codes d'erreur `VALIDATION_ERROR`,
+  `INVALID_ASSIGNEES`, `TASK_NOT_FOUND`, `COMMENT_NOT_FOUND` documentés dans `docs/openapi.yaml`.
+
+### 4. Revue de la PR #2 — verdict final : ✅ prête à fusionner
+
+Revue réalisée le 16/12/2026 sur la branche `feature/tasks-comments-crud` (diff `main...de83f44`) :
+lecture du diff, analyse statique, 78 vérifications HTTP sur le jeu de données du seed, tests de
+rollback transactionnel, `composer lint` et validation OpenAPI.
+**Note complète : [`docs/reviews/PR-002-feature-tasks-comments-crud.md`](docs/reviews/PR-002-feature-tasks-comments-crud.md).**
+
+- **Bloquants corrigés** : B1 insertion des assignations en une requête multi-lignes au lieu d'une
+  requête par assigné (`de83f44`) ; B2 contrôle d'appartenance de la tâche en une requête légère pour
+  les routes commentaires (`de83f44`).
+- **Robustesse** : A1 liste `assigneeIds` bornée à 50 (`39d8ef9`), documentée dans OpenAPI.
+- **Sécurité** : IDOR tâche/projet et commentaire/tâche couverts (404), droits commentaires conformes
+  à la matrice (`403`), requêtes préparées uniquement, transactions avec rollback.
+- **Tests** : suite PHPUnit versionnée (`tests/`, 19 tests autonomes, 390 assertions) couvrant la
+  création/mise à jour/suppression des tâches, le CRUD et les droits des commentaires, les scopes
+  projet → tâche → commentaire, les rollbacks transactionnels, la non-régression lecture et les
+  contrôles lint/OpenAPI. Les tests utilisent le serveur lancé par
+  `DB_PATH=database/test.sqlite composer start` (http://localhost:8000). `database/test.sqlite` est
+  recréée par le seed au début de chaque classe (partagée entre les tests d'une même classe,
+  chaque test créant ses propres fixtures dans un projet dédié) puis supprimée en fin de run ;
+  `database/abricot.sqlite` n'est jamais modifiée.
+- **Accessibilité / contrat front** : messages en français, codes d'erreur stables, `errors[]`
+  (`field`, `message`) pour associer les erreurs aux champs côté React.
+- **Non bloquants** : A2 résolu par la suite PHPUnit versionnée ; A3 (`rowid` SQLite), A4
+  (validation avant 404) et A5 (pas de pagination des commentaires) restent documentés.
+
+### 5. Front-end et qualité (étapes 5 et 6)
+
+Le front-end React (branche `feature/frontend-react`) consomme l'API ci-dessus :
+authentification, dashboard trois vues, projets, tâches et commentaires, profil.
+La revue de code de cette branche (sécurité, contrat d'API, accessibilité,
+performance, maintenabilité) est consignée dans
+[`docs/reviews/PR-003-feature-frontend-react.md`](docs/reviews/PR-003-feature-frontend-react.md) —
+2 points bloquants d'accessibilité y ont été corrigés avant fusion.
+
+Les preuves de l'étape 6 (audit axe-core WCAG 2.1 AA à 0 violation, responsivité
+375–1280 px sans débordement, contrôles clavier, Lighthouse 97–100) sont
+versionnées dans [`docs/audits/`](docs/audits/).
+
+### 6. Documentation
 
 Chaque route ajoutée ou modifiée doit être documentée dans `docs/openapi.yaml` (visualisation sur http://localhost:8000/api-docs).
 
